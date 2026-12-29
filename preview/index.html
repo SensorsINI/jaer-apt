@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Status of the jAER APT repository for Debian and Ubuntu and a link to the official jAER releases.">
+  <title>jAER APT repository · Debian and Ubuntu</title>
+  <style>
+    :root { color-scheme:light dark; --bg:#f7f9fc; --fg:#132338; --muted:#495c70; --line:#ced8e3; --link:#105597; --dot:#b46906 }
+    @media(prefers-color-scheme:dark) {
+      :root { --bg:#101a27; --fg:#eff5fe; --muted:#b6c6d8; --line:#36475b; --link:#8ec9ff; --dot:#f6b951 }
+    }
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100vh; min-height:100svh; display:grid; grid-template-rows:auto 1fr auto;
+      font:1rem/1.55 system-ui,sans-serif; color:var(--fg); background:var(--bg) }
+    header, main, footer { width:min(90%,62rem); margin:auto }
+    header,footer { display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; padding:1.5rem 0 }
+    header { border-bottom:1px solid var(--line) }
+    footer { border-top:1px solid var(--line); font-size:.92rem; color:var(--muted) }
+    a { color:var(--link); text-underline-offset:.24em }
+    a:hover { text-decoration-thickness:2px }
+    a:focus-visible { outline:3px solid var(--dot); outline-offset:5px }
+    .brand { font-size:1.8rem; font-weight:800; letter-spacing:-.045em; text-decoration:none; color:inherit }
+    main { padding:clamp(3rem,10vh,7rem) 0 }
+    .status { display:flex; gap:.65rem; align-items:center; font:600 .86rem ui-monospace,monospace; color:var(--muted) }
+    .status::before { content:""; width:.65rem; height:.65rem; border-radius:50%; background:var(--dot) }
+    h1 { margin:1.2rem 0; font-size:clamp(2.4rem,6.2vw,4.65rem); line-height:1.06; letter-spacing:-.05em }
+    p { max-width:49ch; font-size:clamp(1.07rem,2vw,1.25rem); color:var(--muted) }
+    .download { display:inline-flex; align-items:center; gap:1rem; margin-top:1rem; border-radius:.45rem;
+      padding:.9rem 1.25rem; background:var(--link); color:var(--bg); font-weight:650; text-decoration:none }
+    .download:hover { text-decoration:underline }
+    .download svg { width:1.2rem }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="https://jaerproject.org/">jAER</a>
+    <a href="https://jaerproject.org/">Project home</a>
+  </header>
+  <main>
+    <div class="status">In preparation</div>
+    <h1>jAER APT repository</h1>
+    <p>We’re preparing signed jAER updates for Debian and Ubuntu. Please wait to add this address to your APT sources until we publish setup instructions here.</p>
+    <p>For now, download the Linux installer from the official jAER releases.</p>
+    <a class="download" href="https://github.com/SensorsINI/jaer/releases/latest">Get the latest release
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M4 16 16 4M5 4h11v11"/>
+      </svg>
+    </a>
+  </main>
+  <footer>
+    <span>apt.jaerproject.org</span>
+    <a href="https://github.com/SensorsINI/jaer-apt">Repository on GitHub</a>
+  </footer>
+</body>
+</html>
