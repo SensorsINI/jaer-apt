@@ -1,0 +1,217 @@
+name: APT release signing
+on:
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Approved SensorsINI/jaer Release run ID (normally supplied by publish-release)
+        type: string
+        required: false
+      operation:
+        description: Release from approved run, unchanged renewal, or one-time empty feed
+        type: choice
+        options: [release, renew, bootstrap]
+        default: release
+      rehearse:
+        description: Sign and verify an empty index without deploying it
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  queue: max
+jobs:
+  inspect:
+    if: github.repository == 'SensorsINI/jaer-apt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash check-public.sh
+      - name: Report stable amd64 release metadata before rollout
+        if: vars.APT_PUBLISH_ENABLED != 'true'
+        run: |
+          set -euo pipefail
+          curl --proto '=https' -fsS --retry 3 https://api.github.com/repos/SensorsINI/jaer/releases/latest |
+            jq -e -f candidate.jq | tee -a "$GITHUB_STEP_SUMMARY"
+          echo 'Metadata only. No package approval or publication.' >> "$GITHUB_STEP_SUMMARY"
+
+  rehearse:
+    needs: inspect
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.rehearse && !inputs.release_run &&
+      github.ref == 'refs/heads/main' && github.repository == 'SensorsINI/jaer-apt' &&
+      vars.APT_SIGNING_REHEARSAL_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: apt-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build only empty metadata on a fresh runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils gnupg
+          bash bootstrap.sh "$RUNNER_TEMP/site"
+      - name: Sign and verify both formats locally
+        env:
+          APT_SIGNING_SUBKEY: ${{ secrets.APT_SIGNING_SUBKEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: |
+          bash isolated-sign.sh public/jaer-archive-keyring.gpg public/fingerprints.txt "$RUNNER_TEMP/site/dists/stable"
+
+  prepare:
+    needs: inspect
+    if: >-
+      vars.APT_PUBLISH_ENABLED == 'true' && vars.APT_RELEASE_SIGNING_ENABLED == 'true' &&
+      github.run_attempt == '1' && !inputs.rehearse &&
+      github.repository == 'SensorsINI/jaer-apt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      metadata: ${{ steps.stage.outputs.metadata }}
+      parent: ${{ steps.stage.outputs.parent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils
+      - name: Recover verified state and stage the authorized change
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_run }}
+          OPERATION: ${{ github.event_name == 'schedule' && 'schedule' || inputs.operation || 'release' }}
+          ALLOW_BOOTSTRAP: ${{ vars.APT_ALLOW_BOOTSTRAP }}
+        run: bash feed.sh prepare "$RUNNER_TEMP" "$OPERATION" "$RELEASE_RUN"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.stage.outputs.metadata != ''
+        with:
+          name: staged-apt-site
+          path: ${{ runner.temp }}/site
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: prepare
+    if: >-
+      needs.prepare.outputs.metadata != '' && github.run_attempt == '1' &&
+      vars.APT_RELEASE_SIGNING_ENABLED == 'true' &&
+      github.ref == 'refs/heads/main' && github.repository == 'SensorsINI/jaer-apt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: apt-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore only the approved metadata on a fresh runner
+        env:
+          METADATA: ${{ needs.prepare.outputs.metadata }}
+        run: |
+          set -euo pipefail
+          bash check-public.sh
+          mkdir "$RUNNER_TEMP/signed"
+          printf '%s' "$METADATA" | base64 -d > "$RUNNER_TEMP/signed/Release"
+          test -s "$RUNNER_TEMP/signed/Release"
+      - name: Sign metadata for the approved stable release
+        env:
+          APT_SIGNING_SUBKEY: ${{ secrets.APT_SIGNING_SUBKEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: bash isolated-sign.sh public/jaer-archive-keyring.gpg public/fingerprints.txt "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-apt-metadata
+          path: |
+            ${{ runner.temp }}/signed/Release
+            ${{ runner.temp }}/signed/InRelease
+            ${{ runner.temp }}/signed/Release.gpg
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: [prepare, sign]
+    if: github.run_attempt == '1' && vars.APT_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: staged-apt-site
+          path: ${{ runner.temp }}/site
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-apt-metadata
+          path: ${{ runner.temp }}/signed
+      - name: Verify signatures and complete signed file inventory
+        run: |
+          suite="$RUNNER_TEMP/site/dists/stable"
+          cmp "$suite/Release" "$RUNNER_TEMP/signed/Release"
+          cp "$RUNNER_TEMP/signed/"{InRelease,Release.gpg} "$suite/"
+          bash feed.sh verify "$RUNNER_TEMP/site"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-apt-site
+          path: ${{ runner.temp }}/site
+          compression-level: 0
+          retention-days: 45
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: [prepare, assemble]
+    if: github.run_attempt == '1' && vars.APT_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse to overwrite an unexpected live feed
+        env:
+          PARENT: ${{ needs.prepare.outputs.parent }}
+        run: bash feed.sh guard "$PARENT" "$RUNNER_TEMP/before"
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-apt-site
+          path: ${{ runner.temp }}/expected
+      - name: Compare public HTTPS response with verified site after CDN propagation
+        run: |
+          for attempt in {1..10}; do
+            if bash feed.sh smoke "$RUNNER_TEMP/expected" "$RUNNER_TEMP/live"; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::Public site verification failed. Inspect deployment before retrying."
+          exit 1

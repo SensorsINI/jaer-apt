@@ -3,3 +3,5 @@ site/
 *.gpg
 *.asc
 *.key
+!public/jaer.asc
+!public/jaer-archive-keyring.gpg

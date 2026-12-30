@@ -9,7 +9,7 @@ concurrency:
 
 jobs:
   page:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.APT_PUBLISH_ENABLED != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -23,6 +23,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Stage the single public file
         run: |
+          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://apt.jaerproject.org/dists/stable/InRelease)" = 404
           test -f preview/index.html && test ! -L preview/index.html
           install -Dm644 preview/index.html "$RUNNER_TEMP/site/index.html"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
