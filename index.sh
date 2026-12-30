@@ -5,6 +5,7 @@ cd "$1"
 suite=dists/stable
 bin=$suite/main/binary-amd64
 mkdir -p "$bin/by-hash/"{SHA256,SHA512}
+shopt -s nullglob
 for file in pool/main/*.deb; do
     [[ $(dpkg-deb -f "$file" Package) == jaer && $(dpkg-deb -f "$file" Architecture) == amd64 ]]
 done

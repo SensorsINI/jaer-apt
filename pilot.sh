@@ -44,6 +44,15 @@ Dir::Cache "$work/cache";
 Dir::Log "$work";
 Acquire::Languages "none";
 EOF
+# First installation must be safe against a signed empty repository too.
+mkdir -p initial/pool/main
+bash "$here/index.sh" initial
+bash "$here/sign.sh" archive.gpg initial/dists/stable
+sed -i 's|/site3$|/initial|' test.sources
+grep -q '/initial$' test.sources
+apt-get --error-on=any update
+[[ -z $(apt-cache showpkg jaer) ]]
+sed -i 's|/initial$|/site3|' test.sources
 apt-get --error-on=any update
 apt-get download jaer
 cmp jaer_1.0.3_amd64.deb 3.deb
@@ -56,4 +65,10 @@ jq '.prerelease=true' 3.json > rc.json
 reject rc.json 3.deb archive.gpg rc
 jq '.assets[0].id=99' 3.json > changed.json
 reject changed.json 3.deb archive.gpg changed site3
+jq '.draft=true' 3.json > draft.json
+reject draft.json 3.deb archive.gpg draft
+jq '.assets += .assets' 3.json > duplicate.json
+reject duplicate.json 3.deb archive.gpg duplicate
+jq '.tag_name="01.0.3" | .assets[0].name="jAER_linux-amd64_01_0_3.deb"' 3.json > invalid.json
+if jq -e -f "$here/candidate.jq" invalid.json; then exit 1; fi
 echo 'Publisher pilot passed'

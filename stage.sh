@@ -4,12 +4,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 json=$1 deb=$2 key=$3 site=$4 previous=${5-}
 [[ ! -e "$site" ]]
-tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' "$json")
-[[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-name="jAER_linux-amd64_${tag//./_}.deb"
-asset=$(jq -ce --arg name "$name" '[.assets[] | select(.name==$name)] | select(length==1) | .[0]' "$json")
+manifest=$(jq -e -f "$here/candidate.jq" "$json")
+tag=$(jq -er .version <<< "$manifest")
 digest=$(sha256sum "$deb" | cut -d' ' -f1)
-jq -e --arg hash "sha256:$digest" '.digest==$hash and (.id|type=="number")' <<< "$asset" >/dev/null
+[[ $digest == "$(jq -er .sha256 <<< "$manifest")" ]]
 [[ $(dpkg-deb -f "$deb" Package) == jaer ]]
 [[ $(dpkg-deb -f "$deb" Version) == "$tag" ]]
 [[ $(dpkg-deb -f "$deb" Architecture) == amd64 ]]
@@ -21,8 +19,8 @@ done
 cmp "$tmp/jaer-archive-keyring.gpg" "$key"
 cmp "$tmp/jaer.sources" "$here/jaer.sources"
 mkdir -p "$site/pool/main"
-jq --arg version "$tag" --arg sha "$digest" '{version:$version,sha256:$sha,asset_id:.id}' <<< "$asset" > "$site/manifest.json"
-if [[ -n $previous ]]; then
+printf '%s\n' "$manifest" > "$site/manifest.json"
+if [[ -n $previous ]] && ! jq -e '. == {}' "$previous/manifest.json" >/dev/null; then
     old=$(jq -er .version "$previous/manifest.json")
     [[ $old =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     dpkg --compare-versions "$tag" ge "$old"

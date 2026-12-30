@@ -12,3 +12,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y apt-utils jq gnupg
       - run: bash pilot.sh
+      - run: bash test-signer.sh
+      - run: bash test-approval.sh
+      - run: bash test-handoff.sh
+      - run: bash test-feed.sh
